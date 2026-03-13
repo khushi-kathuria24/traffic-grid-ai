@@ -26,8 +26,6 @@ A comprehensive Smart Traffic Management Platform with AI-powered traffic optimi
 - **Database**: MongoDB
 - **Real-time**: Socket.io
 - **AI Models**: YOLOv8 (simulated)
-- **Authentication**: JWT
-- **Currency**: INR (₹)
 
 ## Project Structure
 ```
