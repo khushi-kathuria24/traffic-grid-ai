@@ -61,3 +61,29 @@ npm run dev
 ### Citizen
 - Email: citizen@example.com
 - Password: citizen123
+
+## Screenshots
+
+### Admin Dashboard
+Admin portal with traffic monitoring, parking management, and violation detection:
+
+![Admin Dashboard 1](docs/screenshots/admin_portal/Screenshot%202026-03-14%20013048.png)
+*Main admin dashboard with traffic signals and parking analytics*
+
+![Admin Dashboard 2](docs/screenshots/admin_portal/Screenshot%202026-03-14%20013038.png)
+*Real-time parking violation alerts and management*
+
+![Admin Dashboard 3](docs/screenshots/admin_portal/Screenshot%202026-03-14%20013031.png)
+*Traffic signal monitoring and control interface*
+
+### Citizen Portal
+Citizen dashboard for parking bookings and fine management:
+
+![Citizen Portal 1](docs/screenshots/citizen_portal/Screenshot%202026-03-14%20012948.png)
+*Parking booking interface with available spots*
+
+![Citizen Portal 2](docs/screenshots/citizen_portal/Screenshot%202026-03-14%20012939.png)
+*My bookings and parking reservations*
+
+![Citizen Portal 3](docs/screenshots/citizen_portal/Screenshot%202026-03-14%20012926.png)
+*Fine payment and traffic violation tracking*
