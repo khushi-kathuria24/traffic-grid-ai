@@ -1,45 +1,67 @@
 import express from 'express';
 import ParkingSpot from '../models/ParkingSpot.js';
-import { authMiddleware } from '../middleware/auth.js';
+import { authMiddleware, requirePermission } from '../middleware/auth.js';
+import { io } from '../server.js';
+import { logAudit } from '../services/auditLogger.js';
 
 const router = express.Router();
 
-router.get('/spots', authMiddleware, async (req, res) => {
+router.get('/spots', authMiddleware, requirePermission('parking:read'), async (req, res) => {
   try {
     const { zone, status } = req.query;
     const filter = {};
     if (zone) filter.zone = zone;
     if (status) filter.status = status;
-    
-    const spots = await ParkingSpot.find(filter);
+
+    const spots = await ParkingSpot.find(filter).sort({ zone: 1, spotId: 1 });
     res.json(spots);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
 
-router.post('/book', authMiddleware, async (req, res) => {
+router.post('/book', authMiddleware, requirePermission('parking:book'), async (req, res) => {
   try {
     const { spotId, vehicleNumber, duration } = req.body;
-    
-    const spot = await ParkingSpot.findOne({ spotId, status: 'available' });
-    if (!spot) {
-      return res.status(400).json({ message: 'Spot not available' });
+    const bookingDuration = Number(duration);
+
+    if (!spotId || !vehicleNumber || Number.isNaN(bookingDuration) || bookingDuration <= 0 || bookingDuration > 24) {
+      return res.status(400).json({ message: 'Invalid booking request' });
     }
 
     const startTime = new Date();
-    const endTime = new Date(startTime.getTime() + duration * 60 * 60 * 1000);
+    const endTime = new Date(startTime.getTime() + bookingDuration * 60 * 60 * 1000);
 
-    spot.status = 'reserved';
-    spot.currentBooking = {
-      userId: req.user.userId,
-      vehicleNumber,
-      startTime,
-      endTime
-    };
-    await spot.save();
+    const spot = await ParkingSpot.findOneAndUpdate(
+      { spotId, status: 'available' },
+      {
+        $set: {
+          status: 'reserved',
+          currentBooking: {
+            userId: req.user.userId,
+            vehicleNumber,
+            startTime,
+            endTime,
+            paymentStatus: 'pending'
+          }
+        }
+      },
+      { new: true }
+    );
 
-    res.json({ message: 'Booking successful', spot });
+    if (!spot) {
+      return res.status(400).json({
+        message: 'Spot is not available. It may have just been booked.',
+        error: 'SPOT_UNAVAILABLE'
+      });
+    }
+
+    return res.json({
+      message: 'Parking reserved. Complete payment to finalize booking.',
+      spot,
+      amount: spot.pricePerHour * bookingDuration,
+      currency: spot.currency || 'INR'
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -47,11 +69,33 @@ router.post('/book', authMiddleware, async (req, res) => {
 
 router.post('/release/:spotId', authMiddleware, async (req, res) => {
   try {
-    const spot = await ParkingSpot.findOne({ spotId: req.params.spotId });
-    spot.status = 'available';
-    spot.currentBooking = undefined;
-    await spot.save();
-    res.json({ message: 'Spot released', spot });
+    const { spotId } = req.params;
+    const canReleaseAny = req.user.permissions?.includes('parking:release:any');
+
+    const query = canReleaseAny
+      ? { spotId, status: 'reserved' }
+      : { spotId, status: 'reserved', 'currentBooking.userId': req.user.userId };
+
+    const spot = await ParkingSpot.findOneAndUpdate(
+      query,
+      {
+        $set: { status: 'available' },
+        $unset: { currentBooking: '' }
+      },
+      { new: true }
+    );
+
+    if (!spot) {
+      return res.status(403).json({
+        message: 'Cannot release this spot. You may not own this booking.',
+        error: 'INVALID_BOOKING'
+      });
+    }
+
+    return res.json({
+      message: 'Spot released successfully',
+      spot
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -61,11 +105,59 @@ router.get('/my-bookings', authMiddleware, async (req, res) => {
   try {
     const bookings = await ParkingSpot.find({
       'currentBooking.userId': req.user.userId
-    });
+    }).sort({ updatedAt: -1 });
     res.json(bookings);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 });
+
+router.post(
+  '/send-alert',
+  authMiddleware,
+  requirePermission('parking:send-alert'),
+  async (req, res) => {
+    try {
+      const { vehicleNumber, violationType, zone, message } = req.body;
+
+      io.emit('violation-alert', {
+        timestamp: new Date(),
+        vehicleNumber,
+        violationType,
+        zone,
+        message,
+        alertId: `ALERT${Date.now()}`,
+        severity: violationType === 'No Parking Zone' ? 'high' : 'medium'
+      });
+
+      await logAudit({
+        req,
+        action: 'parking.send-alert',
+        resourceType: 'parking_violation_alert',
+        resourceId: vehicleNumber,
+        metadata: { vehicleNumber, violationType, zone }
+      });
+
+      res.json({
+        message: 'Alert sent successfully',
+        alert: {
+          vehicleNumber,
+          violationType,
+          zone,
+          sentAt: new Date()
+        }
+      });
+    } catch (error) {
+      await logAudit({
+        req,
+        action: 'parking.send-alert',
+        resourceType: 'parking_violation_alert',
+        status: 'failure',
+        metadata: { error: error.message }
+      });
+      res.status(500).json({ message: error.message });
+    }
+  }
+);
 
 export default router;

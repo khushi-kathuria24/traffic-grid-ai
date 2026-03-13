@@ -28,7 +28,16 @@ Create `.env` file:
 ```
 PORT=5000
 MONGODB_URI=mongodb://localhost:27017/traffic_management
-JWT_SECRET=your_secret_key_change_this
+JWT_ACCESS_SECRET=replace_with_long_random_access_secret
+JWT_ACCESS_TTL=15m
+JWT_REFRESH_SECRET=replace_with_long_random_refresh_secret
+JWT_REFRESH_TTL=30d
+PAYMENT_PROVIDER=mock
+# For Razorpay:
+# PAYMENT_PROVIDER=razorpay
+# RAZORPAY_KEY_ID=rzp_test_xxxxx
+# RAZORPAY_KEY_SECRET=xxxxx
+# RAZORPAY_WEBHOOK_SECRET=xxxxx
 NODE_ENV=development
 ```
 
@@ -131,6 +140,8 @@ Frontend will run on http://localhost:3000
 ### Authentication
 - POST `/api/auth/register` - Register new user
 - POST `/api/auth/login` - Login
+- POST `/api/auth/refresh` - Refresh access token
+- POST `/api/auth/logout` - Revoke refresh token
 
 ### Traffic
 - GET `/api/traffic/signals` - Get all signals
@@ -145,8 +156,17 @@ Frontend will run on http://localhost:3000
 ### Fines
 - GET `/api/fines` - Get fines
 - POST `/api/fines/issue` - Issue fine (admin)
-- POST `/api/fines/:id/pay` - Pay fine
+- POST `/api/fines/:id/pay` - Pay fine (mock mode compatibility)
 - DELETE `/api/fines/:id` - Cancel fine (admin)
+
+### Payments
+- POST `/api/payments/orders` - Create parking/fine payment order
+- POST `/api/payments/confirm` - Confirm provider payment signature
+- POST `/api/payments/webhook/razorpay` - Razorpay webhook endpoint
+- GET `/api/payments/transactions` - View payment transactions
+
+### Audit
+- GET `/api/audit` - View recent admin audit logs (admin only)
 
 ### Emergency
 - GET `/api/emergency` - Get active emergencies

@@ -10,13 +10,23 @@ const parkingSpotSchema = new mongoose.Schema({
   },
   status: { type: String, enum: ['available', 'occupied', 'reserved'], default: 'available' },
   type: { type: String, enum: ['regular', 'disabled', 'ev'], default: 'regular' },
-  pricePerHour: { type: Number, default: 50 },
+  pricePerHour: { type: Number, default: 20 },
+  currency: { type: String, default: 'INR' },
   currentBooking: {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     vehicleNumber: String,
     startTime: Date,
-    endTime: Date
+    endTime: Date,
+    paymentStatus: {
+      type: String,
+      enum: ['pending', 'paid'],
+      default: 'pending'
+    },
+    paymentTransactionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'PaymentTransaction'
+    }
   }
-});
+}, { timestamps: true });
 
 export default mongoose.model('ParkingSpot', parkingSpotSchema);

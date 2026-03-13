@@ -6,10 +6,19 @@ const fineSchema = new mongoose.Schema({
   vehicleNumber: { type: String, required: true },
   violationType: { 
     type: String, 
-    enum: ['illegal_parking', 'no_parking_zone', 'double_parking', 'overtime_parking'],
+    enum: [
+      'illegal_parking',
+      'no_parking_zone',
+      'double_parking',
+      'overtime_parking',
+      'high_speed',
+      'no_helmet',
+      'rush_driving'
+    ],
     required: true 
   },
   amount: { type: Number, required: true },
+  currency: { type: String, default: 'INR' },
   location: {
     name: String,
     lat: Number,

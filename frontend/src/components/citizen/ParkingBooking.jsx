@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import { ParkingCircle, MapPin, DollarSign, Clock } from 'lucide-react';
+import { ParkingCircle, MapPin, IndianRupee, Clock } from 'lucide-react';
 
 export default function ParkingBooking({ user }) {
   const [spots, setSpots] = useState([]);
@@ -33,15 +33,39 @@ export default function ParkingBooking({ user }) {
   };
 
   const handleBooking = async (spotId) => {
+    let reserved = false;
     try {
       const token = localStorage.getItem('token');
-      await axios.post('/api/parking/book', 
+      await axios.post('/api/parking/book',
         { ...bookingData, spotId },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      toast.success('Parking booked successfully!');
+      reserved = true;
+
+      const paymentOrder = await axios.post(
+        '/api/payments/orders',
+        { transactionType: 'parking', referenceId: spotId },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      if (paymentOrder.data.provider === 'mock') {
+        toast.success('Parking booked and payment completed.');
+      } else {
+        toast.success('Parking reserved. Complete payment using created order.');
+      }
+
       fetchAvailableSpots();
     } catch (error) {
+      if (reserved) {
+        try {
+          const token = localStorage.getItem('token');
+          await axios.post(`/api/parking/release/${spotId}`, {}, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+        } catch (releaseError) {
+          // Keep original booking error as primary user feedback.
+        }
+      }
       toast.error(error.response?.data?.message || 'Booking failed');
     }
   };
@@ -123,7 +147,7 @@ export default function ParkingBooking({ user }) {
               <div className="flex justify-between items-center">
                 <span className="text-gray-600">Price:</span>
                 <span className="font-semibold text-green-600 flex items-center">
-                  <DollarSign className="w-4 h-4" />
+                  <IndianRupee className="w-4 h-4" />
                   {spot.pricePerHour}/hr
                 </span>
               </div>

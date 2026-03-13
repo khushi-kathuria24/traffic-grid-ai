@@ -15,7 +15,7 @@ A comprehensive Smart Traffic Management Platform with AI-powered traffic optimi
 
 ### Citizen Dashboard
 - Online parking booking and allocation
-- Real-time parking availability
+- Real-time parking availability (INR pricing)
 - Illegal parking warnings
 - Fine payment gateway
 - Parking history and receipts
@@ -27,6 +27,7 @@ A comprehensive Smart Traffic Management Platform with AI-powered traffic optimi
 - **Real-time**: Socket.io
 - **AI Models**: YOLOv8 (simulated)
 - **Authentication**: JWT
+- **Currency**: INR (₹)
 
 ## Project Structure
 ```

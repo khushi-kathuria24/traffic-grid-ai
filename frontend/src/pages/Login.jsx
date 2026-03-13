@@ -20,7 +20,7 @@ export default function Login({ onLogin }) {
       const endpoint = isLogin ? '/api/auth/login' : '/api/auth/register';
       const { data } = await axios.post(endpoint, formData);
       toast.success(isLogin ? 'Welcome back!' : 'Account created successfully!');
-      onLogin(data.user, data.token);
+      onLogin(data);
     } catch (error) {
       toast.error(error.response?.data?.message || 'Authentication failed');
     }
@@ -102,7 +102,6 @@ export default function Login({ onLogin }) {
                     onChange={(e) => setFormData({ ...formData, role: e.target.value })}
                   >
                     <option value="citizen">Citizen</option>
-                    <option value="admin">Admin</option>
                   </select>
                 </div>
 

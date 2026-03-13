@@ -96,6 +96,20 @@ export default function MyBookings() {
                   <span className="font-semibold">{booking.currentBooking.vehicleNumber}</span>
                 </div>
                 <div className="flex justify-between text-sm mt-1">
+                  <span className="text-gray-600">Rate:</span>
+                  <span>₹{booking.pricePerHour}/hr</span>
+                </div>
+                <div className="flex justify-between text-sm mt-1">
+                  <span className="text-gray-600">Payment:</span>
+                  <span
+                    className={`font-semibold ${
+                      booking.currentBooking.paymentStatus === 'paid' ? 'text-green-600' : 'text-orange-600'
+                    }`}
+                  >
+                    {(booking.currentBooking.paymentStatus || 'pending').toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex justify-between text-sm mt-1">
                   <span className="text-gray-600">Start:</span>
                   <span>{new Date(booking.currentBooking.startTime).toLocaleString()}</span>
                 </div>

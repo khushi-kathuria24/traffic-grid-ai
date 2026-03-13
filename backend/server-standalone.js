@@ -38,6 +38,88 @@ let parkingSpots = [];
 let fines = [];
 let emergencies = [];
 
+// ============================================
+// CONCURRENCY CONTROL FOR ATOMIC BOOKING
+// ============================================
+
+// Track locks for each parking spot (prevents simultaneous modifications)
+const spotLocks = new Map();
+
+// Track version numbers for optimistic consistency checking
+const spotVersions = new Map();
+
+// Pessimistic locking: Acquire exclusive lock on a spot
+const acquireLock = async (spotId, timeout = 5000) => {
+  const startTime = Date.now();
+  const lockKey = `lock_${spotId}`;
+  
+  while (true) {
+    if (!spotLocks.has(lockKey)) {
+      spotLocks.set(lockKey, {
+        acquiredAt: Date.now(),
+        spotId: spotId
+      });
+      return true;
+    }
+    
+    // Check if lock has timed out (deadlock prevention)
+    const lock = spotLocks.get(lockKey);
+    if (Date.now() - lock.acquiredAt > 30000) { // 30 second timeout
+      spotLocks.delete(lockKey);
+      spotLocks.set(lockKey, {
+        acquiredAt: Date.now(),
+        spotId: spotId
+      });
+      return true;
+    }
+    
+    // If still locked and not timed out, wait and retry
+    if (Date.now() - startTime > timeout) {
+      throw new Error('Spot is currently being booked by another user. Please try again.');
+    }
+    
+    // Wait 20ms before retrying
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+};
+
+// Release the lock
+const releaseLock = (spotId) => {
+  const lockKey = `lock_${spotId}`;
+  spotLocks.delete(lockKey);
+};
+
+// Get current version of a spot
+const getSpotVersion = (spotId) => {
+  const versionKey = `version_${spotId}`;
+  return spotVersions.get(versionKey) || 0;
+};
+
+// Increment version on successful update
+const incrementSpotVersion = (spotId) => {
+  const versionKey = `version_${spotId}`;
+  const current = getSpotVersion(spotId);
+  spotVersions.set(versionKey, current + 1);
+  return current + 1;
+};
+
+// Atomic check-and-set: Verify state hasn't changed before updating
+const atomicUpdate = (spot, expectedVersion, updateFn) => {
+  const currentVersion = getSpotVersion(spot.spotId);
+  
+  if (currentVersion !== expectedVersion) {
+    throw new Error('Spot state changed. Another user may have booked it. Please refresh.');
+  }
+  
+  updateFn(spot);
+  incrementSpotVersion(spot.spotId);
+  
+  return {
+    spot: spot,
+    newVersion: currentVersion + 1
+  };
+};
+
 // Initialize data
 function initializeData() {
   const INTERSECTIONS = [
@@ -87,7 +169,8 @@ function initializeData() {
         },
         status: Math.random() > 0.3 ? 'available' : 'occupied',
         type: Math.random() > 0.9 ? 'disabled' : 'regular',
-        pricePerHour: 50
+        pricePerHour: 20,
+        currency: 'INR'
       });
     }
   }
@@ -224,44 +307,115 @@ app.get('/api/parking/spots', authMiddleware, (req, res) => {
   res.json(filtered);
 });
 
-app.post('/api/parking/book', authMiddleware, (req, res) => {
+app.post('/api/parking/book', authMiddleware, async (req, res) => {
+  const { spotId, vehicleNumber, duration } = req.body;
+  let locked = false;
+  
   try {
-    const { spotId, vehicleNumber, duration } = req.body;
+    // Step 1: Acquire exclusive lock on the spot
+    locked = await acquireLock(spotId);
     
-    const spot = parkingSpots.find(s => s.spotId === spotId && s.status === 'available');
+    // Step 2: Verify spot exists and is available (double-check after acquiring lock)
+    const spot = parkingSpots.find(s => s.spotId === spotId);
     if (!spot) {
-      return res.status(400).json({ message: 'Spot not available' });
+      return res.status(404).json({ message: 'Parking spot not found' });
     }
-
+    
+    if (spot.status !== 'available') {
+      return res.status(400).json({ 
+        message: `Spot is ${spot.status}. Cannot book at this time.`,
+        currentStatus: spot.status
+      });
+    }
+    
+    // Step 3: Get pre-lock version and perform atomic update
+    const preBookVersion = getSpotVersion(spotId);
     const startTime = new Date();
     const endTime = new Date(startTime.getTime() + duration * 60 * 60 * 1000);
-
-    spot.status = 'reserved';
-    spot.currentBooking = {
-      userId: req.user.userId,
-      vehicleNumber,
-      startTime,
-      endTime
-    };
-
-    res.json({ message: 'Booking successful', spot });
+    
+    // Step 4: Atomic update with version check
+    const result = atomicUpdate(spot, preBookVersion, (s) => {
+      s.status = 'reserved';
+      s.currentBooking = {
+        userId: req.user.userId,
+        vehicleNumber,
+        startTime,
+        endTime,
+        bookedAt: new Date()
+      };
+    });
+    
+    // Step 5: Success response with version info for future operations
+    res.json({ 
+      message: 'Booking successful!',
+      spot: result.spot,
+      bookingVersion: result.newVersion,
+      bookingId: `BOOK${Date.now()}`
+    });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(400).json({ 
+      message: error.message || 'Booking failed'
+    });
+  } finally {
+    // Always release the lock
+    if (locked) {
+      releaseLock(spotId);
+    }
   }
 });
 
-app.post('/api/parking/release/:spotId', authMiddleware, (req, res) => {
+app.post('/api/parking/release/:spotId', authMiddleware, async (req, res) => {
+  const spotId = req.params.spotId;
+  let locked = false;
+  
   try {
-    const spot = parkingSpots.find(s => s.spotId === req.params.spotId);
-    if (spot) {
-      spot.status = 'available';
-      spot.currentBooking = undefined;
-      res.json({ message: 'Spot released', spot });
-    } else {
-      res.status(404).json({ message: 'Spot not found' });
+    // Step 1: Acquire exclusive lock on the spot
+    locked = await acquireLock(spotId);
+    
+    // Step 2: Find the spot
+    const spot = parkingSpots.find(s => s.spotId === spotId);
+    if (!spot) {
+      return res.status(404).json({ message: 'Parking spot not found' });
     }
+    
+    // Step 3: Verify user owns this booking
+    if (spot.currentBooking && spot.currentBooking.userId !== req.user.userId) {
+      return res.status(403).json({ 
+        message: 'You can only release spots you have booked'
+      });
+    }
+    
+    if (spot.status === 'available') {
+      return res.status(400).json({ 
+        message: 'Spot is already available. No booking to release.'
+      });
+    }
+    
+    // Step 4: Get pre-release version and perform atomic update
+    const preReleaseVersion = getSpotVersion(spotId);
+    
+    // Step 5: Atomic update with version check
+    const result = atomicUpdate(spot, preReleaseVersion, (s) => {
+      s.status = 'available';
+      s.currentBooking = undefined;
+      s.releasedAt = new Date();
+    });
+    
+    // Step 6: Success response
+    res.json({ 
+      message: 'Spot released successfully',
+      spot: result.spot,
+      releaseVersion: result.newVersion
+    });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(400).json({ 
+      message: error.message || 'Release failed'
+    });
+  } finally {
+    // Always release the lock
+    if (locked) {
+      releaseLock(spotId);
+    }
   }
 });
 
@@ -270,6 +424,35 @@ app.get('/api/parking/my-bookings', authMiddleware, (req, res) => {
     s.currentBooking && s.currentBooking.userId === req.user.userId
   );
   res.json(bookings);
+});
+
+app.post('/api/parking/send-alert', authMiddleware, adminOnly, (req, res) => {
+  try {
+    const { vehicleNumber, violationType, zone, message } = req.body;
+    
+    // Broadcast alert to all connected clients
+    io.emit('violation-alert', {
+      timestamp: new Date(),
+      vehicleNumber,
+      violationType,
+      zone,
+      message,
+      alertId: `ALERT${Date.now()}`,
+      severity: violationType === 'No Parking Zone' ? 'high' : 'medium'
+    });
+
+    res.json({ 
+      message: 'Alert sent successfully',
+      alert: {
+        vehicleNumber,
+        violationType,
+        zone,
+        sentAt: new Date()
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
 });
 
 // Fine routes

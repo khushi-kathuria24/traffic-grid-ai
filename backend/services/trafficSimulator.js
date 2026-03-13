@@ -56,11 +56,15 @@ export async function initializeTrafficSimulation(io) {
           },
           status: Math.random() > 0.3 ? 'available' : 'occupied',
           type: Math.random() > 0.9 ? 'disabled' : 'regular',
-          pricePerHour: 50
+          pricePerHour: 20,
+          currency: 'INR'
         });
       }
     }
   }
+
+  // Enforce standard India pricing across all existing spots.
+  await ParkingSpot.updateMany({}, { $set: { pricePerHour: 20, currency: 'INR' } });
 
   // Simulate traffic updates
   setInterval(async () => {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { ParkingCircle, MapPin, DollarSign, Camera, AlertTriangle, Shield, CheckCircle } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { ParkingCircle, MapPin, IndianRupee, Camera, AlertTriangle, Shield, CheckCircle } from 'lucide-react';
 
 export default function ParkingManagement() {
   const [spots, setSpots] = useState([]);
@@ -9,6 +10,7 @@ export default function ParkingManagement() {
     { id: 1, vehicle: 'MH-01-AB-1234', zone: 'Zone A', type: 'No Parking Zone', time: '2 mins ago' },
     { id: 2, vehicle: 'DL-02-CD-5678', zone: 'Zone B', type: 'Illegal Parking', time: '5 mins ago' }
   ]);
+  const [sendingAlert, setSendingAlert] = useState(null);
 
   useEffect(() => {
     fetchSpots();
@@ -25,6 +27,31 @@ export default function ParkingManagement() {
       setSpots(data);
     } catch (error) {
       console.error('Error fetching spots:', error);
+    }
+  };
+
+  const handleSendAlert = async (violation) => {
+    setSendingAlert(violation.id);
+    try {
+      const token = localStorage.getItem('token');
+      const response = await axios.post('/api/parking/send-alert', {
+        vehicleNumber: violation.vehicle,
+        violationType: violation.type,
+        zone: violation.zone,
+        message: `Violation detected: ${violation.type} at ${violation.zone}. Please move your vehicle immediately or face a fine.`
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      
+      toast.success(`Alert sent to ${violation.vehicle}!`);
+      
+      // Remove violation from list after alert is sent
+      setViolations(violations.filter(v => v.id !== violation.id));
+    } catch (error) {
+      toast.error('Failed to send alert. Please try again.');
+      console.error('Error sending alert:', error);
+    } finally {
+      setSendingAlert(null);
     }
   };
 
@@ -140,8 +167,12 @@ export default function ParkingManagement() {
                 </div>
                 <div className="flex items-center justify-between">
                   <p className="text-xs text-gray-500">{violation.time}</p>
-                  <button className="px-4 py-2 bg-gradient-to-r from-orange-600 to-red-600 text-white rounded-lg text-xs font-semibold hover:from-orange-700 hover:to-red-700 transition-all">
-                    Send Alert
+                  <button 
+                    onClick={() => handleSendAlert(violation)}
+                    disabled={sendingAlert === violation.id}
+                    className="px-4 py-2 bg-gradient-to-r from-orange-600 to-red-600 text-white rounded-lg text-xs font-semibold hover:from-orange-700 hover:to-red-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {sendingAlert === violation.id ? 'Sending...' : 'Send Alert'}
                   </button>
                 </div>
               </div>
@@ -202,7 +233,7 @@ export default function ParkingManagement() {
                 <div className="flex justify-between items-center px-3 py-2 bg-gradient-to-r from-green-50 to-emerald-50 rounded-lg border border-green-200">
                   <span className="text-xs text-gray-600">Price</span>
                   <span className="font-bold text-green-700 flex items-center">
-                    <DollarSign className="w-3 h-3" />
+                    <IndianRupee className="w-3 h-3" />
                     {spot.pricePerHour}/hr
                   </span>
                 </div>

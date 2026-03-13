@@ -25,10 +25,19 @@ export default function MyFines() {
   const handlePayFine = async (fineId) => {
     try {
       const token = localStorage.getItem('token');
-      await axios.post(`/api/fines/${fineId}/pay`, {}, {
+      const { data } = await axios.post('/api/payments/orders', {
+        transactionType: 'fine',
+        referenceId: fineId
+      }, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('Fine paid successfully!');
+
+      if (data.provider === 'mock') {
+        toast.success('Fine paid successfully!');
+      } else {
+        toast.success('Payment order created. Complete provider payment to settle fine.');
+      }
+
       fetchFines();
     } catch (error) {
       toast.error('Payment failed');
